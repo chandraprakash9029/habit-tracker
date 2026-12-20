@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Habits">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Habits</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --card: #ffffff;
+    --text: #1b1b1b;
+    --muted: #8a877f;
+    --line: #e7e4dd;
+    --accent: #2f9e5b;
+    --radius: 18px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151515;
+      --card: #222222;
+      --text: #f1f0ec;
+      --muted: #8d8a84;
+      --line: #333333;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    padding: calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px);
+    max-width: 520px;
+    margin: 0 auto;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  h1 { font-size: 30px; margin: 0; letter-spacing: -0.5px; }
+  .icon-btn { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; color: var(--muted); }
+  .icon-btn:active { background: var(--line); }
+
+  .datebar { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 14px; }
+  .datebar .label { font-size: 15px; color: var(--muted); font-weight: 500; }
+  .datebar .label b { color: var(--text); font-weight: 600; }
+  .datebar .nav { display: flex; gap: 2px; }
+  .today-link { font-size: 14px; color: var(--accent); padding: 0 8px; height: 40px; font-weight: 600; }
+
+  .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 18px; }
+  .day { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; border-radius: 14px; }
+  .day .dow { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .day .num { font-size: 15px; font-weight: 600; }
+  .day .ring { width: 30px; height: 30px; }
+  .day.selected { background: var(--card); box-shadow: 0 1px 0 var(--line); }
+  .day.future { opacity: .35; }
+
+  .habits { display: flex; flex-direction: column; gap: 10px; }
+  .habit {
+    display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+    background: var(--card); border-radius: var(--radius); padding: 16px;
+    border: 1px solid var(--line);
+    transition: transform .08s ease, background .2s ease;
+  }
+  .habit:active { transform: scale(.98); }
+  .habit .emoji { font-size: 28px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: var(--bg); }
+  .habit .info { flex: 1; min-width: 0; }
+  .habit .name { font-size: 17px; font-weight: 600; }
+  .habit .meta { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .check {
+    width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line);
+    display: grid; place-items: center; flex-shrink: 0; transition: all .15s ease;
+  }
+  .check svg { width: 18px; height: 18px; opacity: 0; transform: scale(.5); transition: all .15s ease; }
+  .habit.done { background: var(--hc-soft); border-color: transparent; }
+  .habit.done .check { background: var(--hc); border-color: var(--hc); }
+  .habit.done .check svg { opacity: 1; transform: scale(1); }
+
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+
+  .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 28px 4px 10px; font-weight: 600; }
+  .history { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .hrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .hrow .hname { width: 28px; font-size: 18px; text-align: center; }
+  .grid { flex: 1; display: grid; grid-template-columns: repeat(15, 1fr); gap: 4px; }
+  .cell { aspect-ratio: 1; border-radius: 4px; background: var(--line); }
+  .hrow .pct { width: 40px; text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 8px; text-align: right; }
+
+  /* Sheet */
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 10; }
+  .backdrop.open { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; max-width: 520px; margin: 0 auto;
+    background: var(--bg); border-radius: 22px 22px 0 0;
+    padding: 10px 16px calc(env(safe-area-inset-bottom) + 20px);
+    transform: translateY(105%); transition: transform .25s ease; max-height: 88vh; overflow-y: auto;
+    -webkit-user-select: text; user-select: text;
+  }
+  .sheet.open { transform: translateY(0); }
+  .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
+  .sheet h2 { font-size: 20px; margin: 0 0 14px; display: flex; justify-content: space-between; align-items: center; }
+  .sheet h2 button { font-size: 16px; color: var(--accent); font-weight: 600; }
+  .list { background: var(--card); border-radius: 14px; border: 1px solid var(--line); overflow: hidden; }
+  .list-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .list-item:last-child { border-bottom: 0; }
+  .list-item .e { font-size: 22px; width: 30px; text-align: center; }
+  .list-item .n { flex: 1; font-size: 16px; }
+  .list-item button { color: var(--muted); font-size: 14px; padding: 6px 8px; }
+  .list-item button.del { color: #d9534f; }
+  .form { display: flex; gap: 8px; margin-top: 12px; }
+  .form input {
+    font: inherit; font-size: 16px; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); min-width: 0;
+  }
+  .form input.emoji-in { width: 56px; text-align: center; }
+  .form input.name-in { flex: 1; }
+  .primary { background: var(--accent); color: #fff; border-radius: 12px; padding: 12px 16px; font-weight: 600; }
+  .row-btns { display: flex; gap: 8px; margin-top: 10px; }
+  .row-btns button { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 15px; }
+  .note { font-size: 13px; color: var(--muted); margin: 10px 4px 0; line-height: 1.4; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Habits</h1>
+  <button class="icon-btn" id="openSettings" aria-label="Manage habits">⚙︎</button>
+</header>
+
+<div class="datebar">
+  <div class="label" id="dateLabel"></div>
+  <div class="nav">
+    <button class="today-link" id="goToday" hidden>Today</button>
+    <button class="icon-btn" id="prevDay" aria-label="Previous day">‹</button>
+    <button class="icon-btn" id="nextDay" aria-label="Next day">›</button>
+  </div>
+</div>
+
+<div class="week" id="week"></div>
+<div class="habits" id="habits"></div>
+
+<div class="section-title">Last 30 days</div>
+<div class="history" id="history"></div>
+
+<div class="backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="Manage habits">
+  <div class="grabber"></div>
+  <h2>Your habits <button id="closeSettings">Done</button></h2>
+  <div class="list" id="habitList"></div>
+  <form class="form" id="addForm">
+    <input class="emoji-in" id="newEmoji" maxlength="4" placeholder="✨" aria-label="Emoji">
+    <input class="name-in" id="newName" placeholder="New habit" aria-label="Habit name" autocomplete="off">
+    <button class="primary" type="submit">Add</button>
+  </form>
+
+  <div class="section-title" style="margin-top:24px">Backup</div>
+  <div class="row-btns">
+    <button id="exportBtn">Export data</button>
+    <button id="importBtn">Import data</button>
+  </div>
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+  <p class="note">Your data is saved on this device only. Export now and then to keep a backup.</p>
+</div>
+
+<script>
+(() => {
+  const STORE_KEY = 'habit-tracker-v1';
+  const COLORS = ['#2f9e5b', '#3b7ddd', '#e0803a', '#a75bd6', '#d6455d', '#1aa3a3', '#c9a227'];
+
+  // ---------- Data ----------
+  // Shape:
+  // { version: 1,
+  //   habits: [{ id, name, emoji, color, createdAt, archived }],
+  //   log: { 'YYYY-MM-DD': { [habitId]: { done: true, details: {} } } } }
+  // `details` is reserved for later: km/time for running, book/duration for reading,
+  // platform/tasks for content creation.
+  const defaultData = () => ({
+    version: 1,
+    habits: [
+      { id: 'running', name: 'Running', emoji: '🏃', color: COLORS[0], createdAt: todayKey() },
+      { id: 'reading', name: 'Reading', emoji: '📚', color: COLORS[1], createdAt: todayKey() },
+      { id: 'content', name: 'Content creation', emoji: '🎬', color: COLORS[2], createdAt: todayKey() },
+    ],
+    log: {},
+  });
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) { console.warn('Could not read saved data', e); }
+    return defaultData();
+  }
+  function save() { localStorage.setItem(STORE_KEY, JSON.stringify(data)); }
+
+  let data = load();
+  let selected = todayKey();
+
+  // ---------- Dates ----------
+  function keyOf(d) {
+    const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  function todayKey() { return keyOf(new Date()); }
+  function parseKey(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
+  function addDays(k, n) { const d = parseKey(k); d.setDate(d.getDate() + n); return keyOf(d); }
+
+  // ---------- Logic ----------
+  const activeHabits = () => data.habits.filter(h => !h.archived);
+  const isDone = (k, id) => !!(data.log[k] && data.log[k][id] && data.log[k][id].done);
+
+  function toggle(k, id) {
+    data.log[k] = data.log[k] || {};
+    if (isDone(k, id)) {
+      delete data.log[k][id];
+      if (!Object.keys(data.log[k]).length) delete data.log[k];
+    } else {
+      data.log[k][id] = { done: true, details: {} };
+    }
+    save();
+  }
+
+  // Current streak ending at `k` (if `k` isn't done yet and is today, count from yesterday)
+  function streak(id, k) {
+    let cur = isDone(k, id) ? k : (k === todayKey() ? addDays(k, -1) : null);
+    let n = 0;
+    while (cur && isDone(cur, id)) { n++; cur = addDays(cur, -1); }
+    return n;
+  }
+
+  function hexToSoft(hex, alpha) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+
+  // ---------- Render ----------
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+  function ring(k) {
+    const hs = activeHabits();
+    const done = hs.filter(h => isDone(k, h.id)).length;
+    const frac = hs.length ? done / hs.length : 0;
+    const r = 12, c = 2 * Math.PI * r;
+    const color = frac === 1 ? 'var(--accent)' : 'var(--muted)';
+    return `<svg class="ring" viewBox="0 0 30 30">
+      <circle cx="15" cy="15" r="${r}" fill="none" stroke="var(--line)" stroke-width="3.5"/>
+      ${frac > 0 ? `<circle cx="15" cy="15" r="${r}" fill="none" stroke="${color}" stroke-width="3.5" stroke-linecap="round"
+        stroke-dasharray="${c * frac} ${c}" transform="rotate(-90 15 15)"/>` : ''}
+    </svg>`;
+  }
+
+  function renderDate() {
+    const t = todayKey();
+    const d = parseKey(selected);
+    const long = d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+    const rel = selected === t ? 'Today' : selected === addDays(t, -1) ? 'Yesterday' : '';
+    $('dateLabel').innerHTML = rel ? `<b>${rel}</b> · ${long}` : `<b>${long}</b>`;
+    $('nextDay').disabled = selected >= t;
+    $('nextDay').style.opacity = selected >= t ? .3 : 1;
+    $('goToday').hidden = selected === t;
+  }
+
+  function renderWeek() {
+    const t = todayKey();
+    // Week ending on the later of selected/today's week: show the 7 days ending at selected (or today if selected is within last 7)
+    const end = selected > addDays(t, -7) ? t : addDays(selected, 3) > t ? t : addDays(selected, 3);
+    let html = '';
+    for (let i = 6; i >= 0; i--) {
+      const k = addDays(end, -i);
+      const d = parseKey(k);
+      const cls = ['day', k === selected ? 'selected' : '', k > t ? 'future' : ''].join(' ');
+      html += `<button class="${cls}" data-key="${k}">
+        <span class="dow">${d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 3)}</span>
+        ${ring(k)}
+        <span class="num">${d.getDate()}</span>
+      </button>`;
+    }
+    $('week').innerHTML = html;
+  }
+
+  function renderHabits() {
+    const hs = activeHabits();
+    if (!hs.length) {
+      $('habits').innerHTML = `<div class="empty">No habits yet. Tap ⚙︎ to add one.</div>`;
+      return;
+    }
+    $('habits').innerHTML = hs.map(h => {
+      const done = isDone(selected, h.id);
+      const s = streak(h.id, selected);
+      const meta = s > 0 ? `🔥 ${s} day${s === 1 ? '' : 's'} streak` : (done ? 'Done' : selected === todayKey() ? 'Not done yet' : 'Not done');
+      return `<button class="habit ${done ? 'done' : ''}" data-id="${esc(h.id)}"
+                style="--hc:${h.color};--hc-soft:${hexToSoft(h.color, .14)}">
+        <span class="emoji">${esc(h.emoji || '✅')}</span>
+        <span class="info"><div class="name">${esc(h.name)}</div><div class="meta">${meta}</div></span>
+        <span class="check">${CHECK}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function renderHistory() {
+    const hs = activeHabits();
+    const t = todayKey();
+    if (!hs.length) { $('history').innerHTML = '<div class="empty" style="padding:10px 0">Nothing to show yet.</div>'; return; }
+    $('history').innerHTML = hs.map(h => {
+      let cells = '', count = 0;
+      for (let i = 29; i >= 0; i--) {
+        const k = addDays(t, -i);
+        const done = isDone(k, h.id);
+        if (done) count++;
+        cells += `<div class="cell" title="${k}" style="${done ? `background:${h.color}` : ''}"></div>`;
+      }
+      return `<div class="hrow">
+        <div class="hname" title="${esc(h.name)}">${esc(h.emoji || '✅')}</div>
+        <div class="grid">${cells}</div>
+        <div class="pct">${count}/30</div>
+      </div>`;
+    }).join('') + `<div class="hint">oldest → today</div>`;
+  }
+
+  function renderList() {
+    $('habitList').innerHTML = activeHabits().map((h, i, arr) => `
+      <div class="list-item" data-id="${esc(h.id)}">
+        <span class="e">${esc(h.emoji || '✅')}</span>
+        <span class="n">${esc(h.name)}</span>
+        <button data-act="up" ${i === 0 ? 'disabled style="opacity:.3"' : ''} aria-label="Move up">↑</button>
+        <button data-act="rename">Rename</button>
+        <button data-act="delete" class="del">Delete</button>
+      </div>`).join('') || '<div class="list-item"><span class="n" style="color:var(--muted)">No habits</span></div>';
+  }
+
+  function render() { renderDate(); renderWeek(); renderHabits(); renderHistory(); }
+
+  // ---------- Events ----------
+  $('habits').addEventListener('click', e => {
+    const b = e.target.closest('.habit');
+    if (!b) return;
+    toggle(selected, b.dataset.id);
+    if (navigator.vibrate) navigator.vibrate(10);
+    render();
+  });
+  $('week').addEventListener('click', e => {
+    const b = e.target.closest('.day');
+    if (!b || b.dataset.key > todayKey()) return;
+    selected = b.dataset.key; render();
+  });
+  $('prevDay').onclick = () => { selected = addDays(selected, -1); render(); };
+  $('nextDay').onclick = () => { if (selected < todayKey()) { selected = addDays(selected, 1); render(); } };
+  $('goToday').onclick = () => { selected = todayKey(); render(); };
+
+  // Swipe left/right on the habit list to change day
+  let sx = null, sy = null;
+  document.addEventListener('touchstart', e => { if (e.target.closest('.sheet')) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      if (dx > 0) $('prevDay').click(); else $('nextDay').click();
+    }
+  }, { passive: true });
+
+  // Sheet
+  const openSheet = () => { renderList(); $('sheet').classList.add('open'); $('backdrop').classList.add('open'); };
+  const closeSheet = () => { $('sheet').classList.remove('open'); $('backdrop').classList.remove('open'); render(); };
+  $('openSettings').onclick = openSheet;
+  $('closeSettings').onclick = closeSheet;
+  $('backdrop').onclick = closeSheet;
+
+  $('addForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('newName').value.trim();
+    if (!name) { $('newName').focus(); return; }
+    const used = new Set(data.habits.map(h => h.color));
+    data.habits.push({
+      id: 'h' + Date.now().toString(36),
+      name,
+      emoji: $('newEmoji').value.trim() || '✅',
+      color: COLORS.find(c => !used.has(c)) || COLORS[data.habits.length % COLORS.length],
+      createdAt: todayKey(),
+    });
+    save();
+    $('newName').value = ''; $('newEmoji').value = '';
+    renderList();
+  });
+
+  $('habitList').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    const row = e.target.closest('.list-item');
+    if (!btn || !row) return;
+    const h = data.habits.find(x => x.id === row.dataset.id);
+    if (!h) return;
+    const act = btn.dataset.act;
+    if (act === 'rename') {
+      const name = prompt('Habit name', h.name);
+      if (name && name.trim()) h.name = name.trim();
+      const emoji = prompt('Emoji', h.emoji);
+      if (emoji && emoji.trim()) h.emoji = emoji.trim();
+    } else if (act === 'delete') {
+      // Archive instead of erasing, so past history is kept in exports
+      if (!confirm(`Remove "${h.name}"? Its past history stays in your backup.`)) return;
+      h.archived = true;
+    } else if (act === 'up') {
+      const list = data.habits;
+      const i = list.indexOf(h);
+      // find the previous active habit and swap
+      for (let j = i - 1; j >= 0; j--) {
+        if (!list[j].archived) { [list[j], list[i]] = [list[i], list[j]]; break; }
+      }
+    }
+    save(); renderList();
+  });
+
+  $('exportBtn').onclick = async () => {
+    const json = JSON.stringify(data, null, 2);
+    const name = `habits-backup-${todayKey()}.json`;
+    const file = new File([json], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Habits backup' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $('importBtn').onclick = () => $('importFile').click();
+  $('importFile').onchange = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const incoming = JSON.parse(await f.text());
+      if (!incoming || !Array.isArray(incoming.habits) || typeof incoming.log !== 'object') throw new Error('bad file');
+      if (!confirm('Replace your current data with this backup?')) return;
+      data = incoming; save(); renderList(); render();
+    } catch (err) { alert('That file doesn’t look like a habits backup.'); }
+    e.target.value = '';
+  };
+
+  // Refresh when coming back to the app on a new day
+  let lastToday = todayKey();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && todayKey() !== lastToday) {
+      if (selected === lastToday) selected = todayKey();
+      lastToday = todayKey(); render();
+    }
+  });
+
+  render();
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
