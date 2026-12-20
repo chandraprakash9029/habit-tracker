@@ -126,6 +126,14 @@
   .primary { background: var(--accent); color: #fff; border-radius: 12px; padding: 12px 16px; font-weight: 600; }
   .row-btns { display: flex; gap: 8px; margin-top: 10px; }
   .row-btns button { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 15px; }
+  .sync-pill { font-size: 12px; color: var(--muted); padding: 4px 10px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
+  .sync-pill.err { color: #d9534f; }
+  .head-right { display: flex; align-items: center; gap: 6px; }
+  .sync-box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .sync-box input { width: 100%; font: inherit; font-size: 16px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); margin: 8px 0; }
+  .sync-box .status { font-size: 14px; margin-bottom: 4px; }
+  .sync-box ol { padding-left: 20px; margin: 6px 0; font-size: 14px; line-height: 1.5; }
+  .sync-box a { color: var(--accent); }
   .note { font-size: 13px; color: var(--muted); margin: 10px 4px 0; line-height: 1.4; }
 </style>
 </head>
@@ -133,7 +141,10 @@
 
 <header>
   <h1>Habits</h1>
-  <button class="icon-btn" id="openSettings" aria-label="Manage habits">⚙︎</button>
+  <div class="head-right">
+    <button class="sync-pill" id="syncPill" hidden></button>
+    <button class="icon-btn" id="openSettings" aria-label="Manage habits">⚙︎</button>
+  </div>
 </header>
 
 <div class="datebar">
@@ -162,13 +173,16 @@
     <button class="primary" type="submit">Add</button>
   </form>
 
+  <div class="section-title" style="margin-top:24px">Sync across devices</div>
+  <div class="sync-box" id="syncBox"></div>
+
   <div class="section-title" style="margin-top:24px">Backup</div>
   <div class="row-btns">
     <button id="exportBtn">Export data</button>
     <button id="importBtn">Import data</button>
   </div>
   <input type="file" id="importFile" accept="application/json,.json" hidden>
-  <p class="note">Your data is saved on this device only. Export now and then to keep a backup.</p>
+  <p class="note">A backup file is a copy of all your habits and check-ins. Handy to keep one now and then.</p>
 </div>
 
 <script>
@@ -179,28 +193,49 @@
   // ---------- Data ----------
   // Shape:
   // { version: 1,
-  //   habits: [{ id, name, emoji, color, createdAt, archived }],
-  //   log: { 'YYYY-MM-DD': { [habitId]: { done: true, details: {} } } } }
+  //   habits: [{ id, name, emoji, color, createdAt, archived, order, t }],
+  //   log: { 'YYYY-MM-DD': { [habitId]: { done: bool, details: {}, t } } } }
+  // `t` = when it was last changed (ms). Sync merges devices by keeping the newest `t`,
+  // so un-ticking is stored as done:false rather than deleted.
   // `details` is reserved for later: km/time for running, book/duration for reading,
   // platform/tasks for content creation.
   const defaultData = () => ({
     version: 1,
     habits: [
-      { id: 'running', name: 'Running', emoji: '🏃', color: COLORS[0], createdAt: todayKey() },
-      { id: 'reading', name: 'Reading', emoji: '📚', color: COLORS[1], createdAt: todayKey() },
-      { id: 'content', name: 'Content creation', emoji: '🎬', color: COLORS[2], createdAt: todayKey() },
+      { id: 'running', name: 'Running', emoji: '🏃', color: COLORS[0], createdAt: todayKey(), order: 0, t: 0 },
+      { id: 'reading', name: 'Reading', emoji: '📚', color: COLORS[1], createdAt: todayKey(), order: 1, t: 0 },
+      { id: 'content', name: 'Content creation', emoji: '🎬', color: COLORS[2], createdAt: todayKey(), order: 2, t: 0 },
     ],
     log: {},
   });
 
+  // Fill in fields added after version 1 so older saved data still works
+  function normalize(d) {
+    d.habits = d.habits || [];
+    d.log = d.log || {};
+    d.habits.forEach((h, i) => {
+      if (typeof h.order !== 'number') h.order = i;
+      if (typeof h.t !== 'number') h.t = 0;
+    });
+    for (const k in d.log) for (const id in d.log[k]) {
+      const e = d.log[k][id];
+      if (typeof e.t !== 'number') e.t = 0;
+      if (!e.details) e.details = {};
+    }
+    d.version = 2;
+    return d;
+  }
   function load() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) return normalize(JSON.parse(raw));
     } catch (e) { console.warn('Could not read saved data', e); }
     return defaultData();
   }
-  function save() { localStorage.setItem(STORE_KEY, JSON.stringify(data)); }
+  function save(fromSync) {
+    localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    if (!fromSync) Sync.schedule();
+  }
 
   let data = load();
   let selected = todayKey();
@@ -215,17 +250,13 @@
   function addDays(k, n) { const d = parseKey(k); d.setDate(d.getDate() + n); return keyOf(d); }
 
   // ---------- Logic ----------
-  const activeHabits = () => data.habits.filter(h => !h.archived);
+  const activeHabits = () => data.habits.filter(h => !h.archived).sort((a, b) => a.order - b.order);
   const isDone = (k, id) => !!(data.log[k] && data.log[k][id] && data.log[k][id].done);
 
   function toggle(k, id) {
     data.log[k] = data.log[k] || {};
-    if (isDone(k, id)) {
-      delete data.log[k][id];
-      if (!Object.keys(data.log[k]).length) delete data.log[k];
-    } else {
-      data.log[k][id] = { done: true, details: {} };
-    }
+    const prev = data.log[k][id];
+    data.log[k][id] = { done: !isDone(k, id), details: (prev && prev.details) || {}, t: Date.now() };
     save();
   }
 
@@ -371,7 +402,7 @@
   }, { passive: true });
 
   // Sheet
-  const openSheet = () => { renderList(); $('sheet').classList.add('open'); $('backdrop').classList.add('open'); };
+  const openSheet = () => { renderList(); renderSyncBox(); $('sheet').classList.add('open'); $('backdrop').classList.add('open'); };
   const closeSheet = () => { $('sheet').classList.remove('open'); $('backdrop').classList.remove('open'); render(); };
   $('openSettings').onclick = openSheet;
   $('closeSettings').onclick = closeSheet;
@@ -388,6 +419,8 @@
       emoji: $('newEmoji').value.trim() || '✅',
       color: COLORS.find(c => !used.has(c)) || COLORS[data.habits.length % COLORS.length],
       createdAt: todayKey(),
+      order: Math.max(-1, ...data.habits.map(x => x.order)) + 1,
+      t: Date.now(),
     });
     save();
     $('newName').value = ''; $('newEmoji').value = '';
@@ -406,16 +439,18 @@
       if (name && name.trim()) h.name = name.trim();
       const emoji = prompt('Emoji', h.emoji);
       if (emoji && emoji.trim()) h.emoji = emoji.trim();
+      h.t = Date.now();
     } else if (act === 'delete') {
       // Archive instead of erasing, so past history is kept in exports
       if (!confirm(`Remove "${h.name}"? Its past history stays in your backup.`)) return;
       h.archived = true;
+      h.t = Date.now();
     } else if (act === 'up') {
-      const list = data.habits;
-      const i = list.indexOf(h);
-      // find the previous active habit and swap
-      for (let j = i - 1; j >= 0; j--) {
-        if (!list[j].archived) { [list[j], list[i]] = [list[i], list[j]]; break; }
+      const list = activeHabits();
+      const prev = list[list.indexOf(h) - 1];
+      if (prev) {
+        [prev.order, h.order] = [h.order, prev.order];
+        prev.t = h.t = Date.now();
       }
     }
     save(); renderList();
@@ -440,7 +475,12 @@
       const incoming = JSON.parse(await f.text());
       if (!incoming || !Array.isArray(incoming.habits) || typeof incoming.log !== 'object') throw new Error('bad file');
       if (!confirm('Replace your current data with this backup?')) return;
-      data = incoming; save(); renderList(); render();
+      // Stamp everything as new so the backup wins when it syncs to your other devices
+      data = normalize(incoming);
+      const now = Date.now();
+      data.habits.forEach(h => h.t = now);
+      for (const k in data.log) for (const id in data.log[k]) data.log[k][id].t = now;
+      save(); renderList(); render();
     } catch (err) { alert('That file doesn’t look like a habits backup.'); }
     e.target.value = '';
   };
@@ -453,6 +493,149 @@
       lastToday = todayKey(); render();
     }
   });
+
+
+  // ---------- Sync (via a secret GitHub gist) ----------
+  // Every device keeps its own copy and merges with one shared file on GitHub.
+  // Newest change wins per habit and per day, so ticking on two devices never clobbers.
+  const TOKEN_KEY = 'habit-sync-token', GIST_KEY = 'habit-sync-gist', FILE = 'habits-data.json';
+  const API = 'https://api.github.com';
+
+  function mergeData(a, b) {
+    const out = { version: 2, habits: [], log: {} };
+    const hs = {};
+    for (const h of [...a.habits, ...b.habits]) if (!hs[h.id] || h.t > hs[h.id].t) hs[h.id] = h;
+    out.habits = Object.values(hs).sort((x, y) => x.order - y.order);
+    for (const src of [a.log, b.log]) for (const k in src) for (const id in src[k]) {
+      const e = src[k][id], cur = out.log[k] && out.log[k][id];
+      if (!cur || e.t > cur.t) (out.log[k] = out.log[k] || {})[id] = e;
+    }
+    return out;
+  }
+
+  const Sync = {
+    timer: null, busy: false, again: false, state: '', lastOk: 0,
+    token() { return localStorage.getItem(TOKEN_KEY); },
+    async api(path, opts = {}) {
+      const res = await fetch(API + path, {
+        ...opts,
+        cache: 'no-store',
+        headers: { Authorization: 'Bearer ' + this.token(), Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+      });
+      if (res.status === 401) throw Object.assign(new Error('Access key not accepted'), { auth: true });
+      if (!res.ok) throw new Error('GitHub error ' + res.status);
+      return res.json();
+    },
+    async findOrCreateGist() {
+      let id = localStorage.getItem(GIST_KEY);
+      if (id) return id;
+      for (let page = 1; page <= 5; page++) {
+        const list = await this.api(`/gists?per_page=100&page=${page}`);
+        const g = list.find(g => g.files && g.files[FILE]);
+        if (g) { localStorage.setItem(GIST_KEY, g.id); return g.id; }
+        if (list.length < 100) break;
+      }
+      const g = await this.api('/gists', { method: 'POST', body: JSON.stringify({
+        description: 'Habits app data (synced between devices)', public: false,
+        files: { [FILE]: { content: JSON.stringify(data) } },
+      }) });
+      localStorage.setItem(GIST_KEY, g.id);
+      return g.id;
+    },
+    async run() {
+      if (!this.token()) return;
+      if (this.busy) { this.again = true; return; }
+      this.busy = true; this.set('syncing');
+      try {
+        const id = await this.findOrCreateGist();
+        let gist;
+        try { gist = await this.api('/gists/' + id); }
+        catch (e) { if (!e.auth) { localStorage.removeItem(GIST_KEY); } throw e; }
+        const f = gist.files[FILE];
+        let remote = { habits: [], log: {} };
+        if (f) {
+          const text = f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content;
+          try { remote = normalize(JSON.parse(text)); } catch (e) {}
+        }
+        const merged = mergeData(data, remote);
+        const mergedStr = JSON.stringify(merged);
+        if (mergedStr !== JSON.stringify(data)) {
+          data = merged; save(true);
+          if (!$('sheet').classList.contains('open')) render();
+        }
+        if (mergedStr !== JSON.stringify(mergeData(remote, remote))) {
+          await this.api('/gists/' + id, { method: 'PATCH', body: JSON.stringify({ files: { [FILE]: { content: mergedStr } } }) });
+        }
+        this.lastOk = Date.now(); this.set('ok');
+      } catch (e) {
+        console.warn('Sync failed', e);
+        this.set(e.auth ? 'auth' : navigator.onLine === false ? 'offline' : 'error');
+      } finally {
+        this.busy = false;
+        if (this.again) { this.again = false; this.run(); }
+      }
+    },
+    schedule() {
+      if (!this.token()) return;
+      clearTimeout(this.timer);
+      this.set('pending');
+      this.timer = setTimeout(() => this.run(), 1200);
+    },
+    set(state) {
+      this.state = state;
+      const pill = $('syncPill');
+      pill.hidden = !this.token();
+      const labels = { pending: 'Saving…', syncing: 'Syncing…', ok: 'Synced ✓', offline: 'Offline', error: 'Sync failed', auth: 'Sync: key problem' };
+      pill.textContent = labels[state] || '';
+      pill.classList.toggle('err', ['error', 'auth'].includes(state));
+      if ($('sheet').classList.contains('open')) renderSyncBox();
+    },
+  };
+
+  function renderSyncBox() {
+    const box = $('syncBox');
+    if (Sync.token()) {
+      const msg = {
+        ok: '✅ On. Check-ins sync with your other devices.',
+        syncing: '🔄 Syncing…', pending: '🔄 Saving…',
+        offline: '📴 Offline. Will sync when you’re back online.',
+        error: '⚠️ Last sync failed. It will retry automatically.',
+        auth: '⚠️ GitHub didn’t accept the access key. It may have expired: disconnect and paste a new one.',
+      }[Sync.state] || '✅ On.';
+      box.innerHTML = `<div class="status">${msg}</div>
+        <div class="row-btns"><button id="syncNow">Sync now</button><button id="syncOff">Disconnect</button></div>`;
+      $('syncNow').onclick = () => Sync.run();
+      $('syncOff').onclick = () => {
+        if (!confirm('Stop syncing on this device? Your check-ins stay here and on GitHub.')) return;
+        localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(GIST_KEY);
+        Sync.set(''); renderSyncBox();
+      };
+    } else {
+      box.innerHTML = `<div class="status">Off. Check-ins stay on this device only.</div>
+        <ol>
+          <li><a href="https://github.com/settings/tokens/new?scopes=gist&description=Habits%20app%20sync" target="_blank" rel="noopener">Create a GitHub access key</a>. Only <b>gist</b> is ticked; set Expiration to <b>No expiration</b>, then tap <b>Generate token</b>.</li>
+          <li>Copy the key (starts with <code>ghp_</code>) and paste it below.</li>
+          <li>Do the same on your other device. You can reuse the same key.</li>
+        </ol>
+        <input id="tokenIn" type="password" placeholder="Paste access key" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="primary" id="syncOn" style="width:100%">Turn on sync</button>`;
+      $('syncOn').onclick = async () => {
+        const t = $('tokenIn').value.trim();
+        if (!t) { $('tokenIn').focus(); return; }
+        localStorage.setItem(TOKEN_KEY, t);
+        await Sync.run();
+        if (Sync.state === 'auth') { localStorage.removeItem(TOKEN_KEY); alert('GitHub didn’t accept that key. Check you copied all of it.'); Sync.set(''); }
+        renderSyncBox();
+      };
+    }
+  }
+
+  $('syncPill').onclick = openSheet;
+  setInterval(() => { if (document.visibilityState === 'visible') Sync.run(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.run(); });
+  window.addEventListener('online', () => Sync.run());
+  Sync.set('');
+  Sync.run();
 
   render();
 
